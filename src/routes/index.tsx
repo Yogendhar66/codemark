@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   AlertTriangle,
   BadgeCheck,
+  Camera,
   CheckCircle2,
   ClipboardCheck,
   Copy,
@@ -10,20 +11,23 @@ import {
   ImageUp,
   Loader2,
   ScanSearch,
+  Search,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 import {
   PRESETS,
   buildDossier,
+  checkRegistry,
   normalizeLabel,
   runAudit,
   type AuditMode,
   type AuditReport,
   type LabelData,
   type PresetKey,
+  type RegistryRecord,
 } from "@/lib/audit";
 import { cn } from "@/lib/utils";
 
@@ -95,6 +99,73 @@ function Index() {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dossierRef = useRef<HTMLDivElement | null>(null);
+  const [cameraOn, setCameraOn] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [licenseInput, setLicenseInput] = useState("");
+  const [licenseResult, setLicenseResult] = useState<RegistryRecord | null>(null);
+
+  const stopStream = () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+  };
+
+  useEffect(() => stopStream, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (cameraOn && video && streamRef.current) {
+      video.srcObject = streamRef.current;
+      void video.play().catch(() => undefined);
+    }
+  }, [cameraOn]);
+
+  const openCamera = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setNotice({
+        tone: "error",
+        text: "This browser cannot open a camera here. Please upload a label photo instead.",
+      });
+      return;
+    }
+    try {
+      stopStream();
+      streamRef.current = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      setNotice(null);
+      setCameraOn(true);
+    } catch (error) {
+      console.error(error);
+      setNotice({
+        tone: "error",
+        text: "The camera could not be opened. Allow camera access in your browser when asked, or upload a label photo instead.",
+      });
+    }
+  };
+
+  const closeCamera = () => {
+    stopStream();
+    setCameraOn(false);
+  };
+
+  const capturePhoto = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d")?.drawImage(video, 0, 0);
+    setImage(canvas.toDataURL("image/jpeg", 0.9));
+    setFileName("Camera photo");
+    closeCamera();
+  };
+
+  const checkLicense = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLicenseResult(checkRegistry(licenseInput));
+  };
 
   useEffect(
     () => () => {
@@ -177,7 +248,10 @@ function Index() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setNotice({ tone: "error", text: "Could not copy automatically — select the text and copy it manually." });
+      setNotice({
+        tone: "error",
+        text: "Could not copy automatically — select the text and copy it manually.",
+      });
     }
   };
 
@@ -292,56 +366,171 @@ function Index() {
 
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left column */}
-          <section className="rounded-xl border bg-card p-5 shadow-sm lg:col-span-5 lg:self-start">
-            <h2 className="flex items-center gap-2 text-base font-bold">
-              <ImageUp className="size-5 text-primary" />
-              Capture / Upload Package Label
-            </h2>
-            <label
-              htmlFor="label-upload"
-              className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-input bg-muted p-4 text-center transition-colors hover:border-primary hover:bg-primary-soft"
-            >
-              {image ? (
-                <>
-                  <img
-                    src={image}
-                    alt="Uploaded package label preview"
-                    className="h-48 w-full rounded-lg object-contain"
+          <div className="space-y-6 lg:col-span-5 lg:self-start">
+            <section className="rounded-xl border bg-card p-5 shadow-sm">
+              <h2 className="flex items-center gap-2 text-base font-bold">
+                <ImageUp className="size-5 text-primary" />
+                Capture / Upload Package Label
+              </h2>
+              {cameraOn && (
+                <div className="mt-4 rounded-xl border-2 border-primary bg-muted p-3">
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    aria-label="Live camera preview"
+                    className="h-64 w-full rounded-lg bg-foreground object-contain"
                   />
-                  <span className="mt-2 max-w-full truncate text-xs text-muted-foreground">
-                    {fileName} — click to replace
-                  </span>
-                </>
-              ) : (
-                <div className="flex h-48 flex-col items-center justify-center gap-2">
-                  <ImageUp className="size-10 text-muted-foreground" />
-                  <span className="text-sm font-semibold">Click to upload a label photo</span>
-                  <span className="text-xs text-muted-foreground">JPG, PNG or WEBP</span>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={capturePhoto}
+                      className="flex h-11 items-center justify-center gap-2 rounded-lg bg-primary text-sm font-bold text-primary-foreground hover:bg-primary/90"
+                    >
+                      <Camera className="size-4" />
+                      Capture Photo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeCamera}
+                      className="h-11 rounded-lg border bg-card text-sm font-semibold hover:bg-muted"
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               )}
-              <input
-                id="label-upload"
-                type="file"
-                accept="image/*"
-                onChange={onFile}
-                className="sr-only"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={auditUpload}
-              disabled={!image || loading}
-              className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-bold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {loading ? <Loader2 className="size-4 animate-spin" /> : <ScanSearch className="size-4" />}
-              Audit Label Compliance
-            </button>
-            {!image && (
-              <p className="mt-2 text-center text-xs text-muted-foreground">
-                Upload a label photo to enable the audit, or use a demo sample above.
+              <label
+                htmlFor="label-upload"
+                className={cn(
+                  "mt-4 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-input bg-muted p-4 text-center transition-colors hover:border-primary hover:bg-primary-soft",
+                  cameraOn ? "hidden" : "flex",
+                )}
+              >
+                {image ? (
+                  <>
+                    <img
+                      src={image}
+                      alt="Uploaded package label preview"
+                      className="h-48 w-full rounded-lg object-contain"
+                    />
+                    <span className="mt-2 max-w-full truncate text-xs text-muted-foreground">
+                      {fileName} — click to replace
+                    </span>
+                  </>
+                ) : (
+                  <div className="flex h-48 flex-col items-center justify-center gap-2">
+                    <ImageUp className="size-10 text-muted-foreground" />
+                    <span className="text-sm font-semibold">Click to upload a label photo</span>
+                    <span className="text-xs text-muted-foreground">JPG, PNG or WEBP</span>
+                  </div>
+                )}
+                <input
+                  id="label-upload"
+                  type="file"
+                  accept="image/*"
+                  onChange={onFile}
+                  className="sr-only"
+                />
+              </label>
+              {!cameraOn && (
+                <button
+                  type="button"
+                  onClick={openCamera}
+                  className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-primary/40 bg-primary-soft text-sm font-bold text-accent-foreground transition-colors hover:border-primary"
+                >
+                  <Camera className="size-4" />
+                  {image ? "Retake with Live Camera" : "Use Live Camera"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={auditUpload}
+                disabled={!image || loading}
+                className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-bold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {loading ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <ScanSearch className="size-4" />
+                )}
+                Audit Label Compliance
+              </button>
+              {!image && (
+                <p className="mt-2 text-center text-xs text-muted-foreground">
+                  Upload or capture a label photo to enable the audit, or use a demo sample above.
+                </p>
+              )}
+            </section>
+
+            <section className="rounded-xl border bg-card p-5 shadow-sm">
+              <h2 className="flex items-center gap-2 text-base font-bold">
+                <BadgeCheck className="size-5 text-primary" />
+                Check an FSSAI License Number
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Type the 14-digit number printed next to the FSSAI logo on the pack.
               </p>
-            )}
-          </section>
+              <form onSubmit={checkLicense} className="mt-3 flex gap-2">
+                <label htmlFor="license-number" className="sr-only">
+                  FSSAI license number
+                </label>
+                <input
+                  id="license-number"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={24}
+                  value={licenseInput}
+                  onChange={(e) => {
+                    setLicenseInput(e.target.value);
+                    setLicenseResult(null);
+                  }}
+                  placeholder="e.g. 10012022000145"
+                  className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 font-mono text-sm outline-hidden focus:ring-3 focus:ring-ring/40"
+                />
+                <button
+                  type="submit"
+                  disabled={!licenseInput.trim()}
+                  className="flex h-11 shrink-0 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Search className="size-4" />
+                  Check License
+                </button>
+              </form>
+              {licenseResult && (
+                <dl
+                  role="status"
+                  className={cn(
+                    "mt-3 grid grid-cols-2 gap-3 rounded-lg border p-3 text-sm",
+                    licenseResult.active
+                      ? "border-success/30 bg-success-soft"
+                      : "border-destructive/30 bg-danger-soft",
+                  )}
+                >
+                  <div className="col-span-2">
+                    <dt className="text-xs text-muted-foreground">Status</dt>
+                    <dd
+                      className={cn(
+                        "font-extrabold",
+                        licenseResult.active ? "text-success" : "text-destructive",
+                      )}
+                    >
+                      {licenseResult.status}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Valid till</dt>
+                    <dd className="font-medium">{licenseResult.expiry}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">License type</dt>
+                    <dd className="font-medium">{licenseResult.type}</dd>
+                  </div>
+                </dl>
+              )}
+            </section>
+          </div>
 
           {/* Right column */}
           <section className="rounded-xl border bg-card p-5 shadow-sm lg:col-span-7">
@@ -356,8 +545,12 @@ function Index() {
                 className="mt-4 flex min-h-80 flex-col items-center justify-center gap-3 rounded-xl bg-muted text-center"
               >
                 <Loader2 className="size-10 animate-spin text-primary" />
-                <p className="text-sm font-semibold">Auditing label against FSSAI &amp; Legal Metrology rules…</p>
-                <p className="text-xs text-muted-foreground">Cross-checking the FoSCoS license registry</p>
+                <p className="text-sm font-semibold">
+                  Auditing label against FSSAI &amp; Legal Metrology rules…
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Cross-checking the FoSCoS license registry
+                </p>
               </div>
             )}
 
@@ -373,17 +566,16 @@ function Index() {
             )}
 
             {!loading && report && (
-              <Results
-                report={report}
-                mode={mode}
-                onDossier={() => setDossierOpen(true)}
-              />
+              <Results report={report} mode={mode} onDossier={() => setDossierOpen(true)} />
             )}
           </section>
         </div>
 
         {dossierOpen && report && (
-          <section ref={dossierRef} className="scroll-mt-28 rounded-xl border bg-card p-5 shadow-sm">
+          <section
+            ref={dossierRef}
+            className="scroll-mt-28 rounded-xl border bg-card p-5 shadow-sm"
+          >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
                 <h2 className="flex items-center gap-2 text-base font-bold">
@@ -497,7 +689,9 @@ function Results({
               <span
                 className={cn(
                   "inline-block rounded-full px-2 py-0.5 text-xs font-bold",
-                  registry.active ? "bg-success-soft text-success" : "bg-danger-soft text-destructive",
+                  registry.active
+                    ? "bg-success-soft text-success"
+                    : "bg-danger-soft text-destructive",
                 )}
               >
                 {registry.status}
@@ -532,7 +726,9 @@ function Results({
                   <span
                     className={cn(
                       "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider",
-                      check.passed ? "bg-success-soft text-success" : "bg-danger-soft text-destructive",
+                      check.passed
+                        ? "bg-success-soft text-success"
+                        : "bg-danger-soft text-destructive",
                     )}
                   >
                     {check.passed ? "PASS" : "FAIL"}
