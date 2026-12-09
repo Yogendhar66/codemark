@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import {
   AlertTriangle,
   BadgeCheck,
@@ -8,11 +8,19 @@ import {
   Copy,
   ExternalLink,
   FileWarning,
+  Gauge,
+  Home,
   ImageUp,
+  ListChecks,
   Loader2,
+  Package,
+  ScanLine,
   ScanSearch,
   Search,
+  Settings,
   ShieldCheck,
+  Sparkles,
+  X,
   XCircle,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
@@ -31,6 +39,11 @@ import {
 } from "@/lib/audit";
 import { cn } from "@/lib/utils";
 
+const VIEWS = ["home", "samples", "scan", "report", "settings"] as const;
+type View = (typeof VIEWS)[number];
+const isView = (value: unknown): value is View =>
+  typeof value === "string" && (VIEWS as readonly string[]).includes(value);
+
 const TITLE = "CodeMark — FSSAI & Legal Metrology Label Auditor";
 const DESCRIPTION =
   "Statutory food label auditor and consumer grievance engine: check a pack against FSSAI and Legal Metrology rules in seconds.";
@@ -46,6 +59,10 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
+  validateSearch: (search: Record<string, unknown>): { view?: View } => {
+    const view = search["view"];
+    return isView(view) && view !== "home" ? { view } : {};
+  },
   component: Index,
 });
 
@@ -55,6 +72,21 @@ const MODES: { key: AuditMode; label: string }[] = [
 ];
 
 const PRESET_ORDER: PresetKey[] = ["compliant", "expired", "missing_lm"];
+
+const FEATURES = [
+  { icon: BadgeCheck, title: "License Check", text: "FoSCoS status" },
+  { icon: ListChecks, title: "Label Checklist", text: "7 statutory rules" },
+  { icon: Gauge, title: "Compliance Score", text: "Pass or fail at a glance" },
+  { icon: FileWarning, title: "Complaint Dossier", text: "Ready to submit" },
+];
+
+const NAV: { view: View; label: string; icon: typeof Home }[] = [
+  { view: "home", label: "Home", icon: Home },
+  { view: "samples", label: "Samples", icon: Package },
+  { view: "scan", label: "Scan", icon: ScanLine },
+  { view: "report", label: "Report", icon: ClipboardCheck },
+  { view: "settings", label: "Settings", icon: Settings },
+];
 
 function PresetIcon({ name }: { name: PresetKey }) {
   const Icon = name === "compliant" ? CheckCircle2 : name === "expired" ? XCircle : AlertTriangle;
@@ -93,6 +125,8 @@ async function scanWithGemini(apiKey: string, dataUrl: string): Promise<LabelDat
 }
 
 function Index() {
+  const view: View = Route.useSearch().view ?? "home";
+  const navigate = Route.useNavigate();
   const [mode, setMode] = useState<AuditMode>("consumer");
   const [apiKey, setApiKey] = useState("");
   const [image, setImage] = useState<string | null>(null);
@@ -104,7 +138,6 @@ function Index() {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dossierRef = useRef<HTMLDivElement | null>(null);
-  const resultsRef = useRef<HTMLElement | null>(null);
   const [cameraOn, setCameraOn] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -151,6 +184,14 @@ function Index() {
     }
   };
 
+  useEffect(() => {
+    if (view !== "scan") {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      setCameraOn(false);
+    }
+  }, [view]);
+
   const closeCamera = () => {
     stopStream();
     setCameraOn(false);
@@ -170,7 +211,7 @@ function Index() {
 
   const checkLicense = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setLicenseResult(checkRegistry(licenseInput));
+    if (licenseInput.trim()) setLicenseResult(checkRegistry(licenseInput));
   };
 
   useEffect(
@@ -185,10 +226,8 @@ function Index() {
   }, [dossierOpen]);
 
   useEffect(() => {
-    if (loading && window.matchMedia("(max-width: 1023px)").matches) {
-      resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }, [loading]);
+    window.scrollTo({ top: 0 });
+  }, [view]);
 
   const startAudit = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -196,6 +235,7 @@ function Index() {
     setReport(null);
     setDossierOpen(false);
     setCopied(false);
+    void navigate({ to: ".", search: { view: "report" } });
   };
 
   const finishWith = (data: LabelData, delay = 700) => {
@@ -267,104 +307,99 @@ function Index() {
     }
   };
 
+  const card = "card-surface p-5";
+  const fieldClass =
+    "h-12 w-full rounded-full border border-input bg-muted px-4 text-base outline-hidden placeholder:text-muted-foreground focus:ring-3 focus:ring-ring/40 sm:text-sm";
+
   return (
-    <div className="min-h-screen bg-background">
-      <header className="bg-header-gradient sticky top-0 z-30 pt-[env(safe-area-inset-top)] text-header-foreground shadow-lg">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="shrink-0 rounded-xl bg-header-foreground px-2.5 py-2 text-xs font-extrabold tracking-wide text-header shadow-md">
-              FSSAI + LM
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-30 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <div className="mx-auto flex max-w-xl flex-col items-center gap-3 px-4 pt-4 pb-4">
+          <Link to="/" className="flex flex-col items-center gap-2" aria-label="CodeMark home">
+            <span className="glow-soft flex size-11 items-center justify-center rounded-2xl bg-accent text-primary-glow">
+              <ShieldCheck className="size-6" />
             </span>
-            <div className="min-w-0">
-              <h1 className="text-xl font-extrabold leading-tight tracking-tight">CodeMark</h1>
-              <p className="text-xs text-header-muted">
-                Statutory Food Label Auditor &amp; Consumer Grievance Engine
-              </p>
-            </div>
-          </div>
-          <div
-            role="group"
-            aria-label="Audit mode"
-            className="flex w-full gap-1 rounded-full bg-header-foreground/15 p-1 backdrop-blur-sm md:w-auto"
-          >
-            {MODES.map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                aria-pressed={mode === m.key}
-                onClick={() => setMode(m.key)}
-                className={cn(
-                  "min-h-10 flex-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors sm:text-sm md:flex-none md:px-4",
-                  mode === m.key
-                    ? "bg-header-foreground text-header shadow-sm"
-                    : "text-header-muted hover:text-header-foreground",
-                )}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+            <h1 className="text-base font-bold tracking-[0.18em] text-primary-glow">CODEMARK</h1>
+          </Link>
+          <form onSubmit={checkLicense} className="relative w-full">
+            <label htmlFor="license-number" className="sr-only">
+              FSSAI license number
+            </label>
+            <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              id="license-number"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={24}
+              value={licenseInput}
+              onChange={(e) => {
+                setLicenseInput(e.target.value);
+                setLicenseResult(null);
+              }}
+              placeholder="FSSAI license number"
+              className={cn(fieldClass, "pr-16 pl-11")}
+            />
+            <button
+              type="submit"
+              disabled={!licenseInput.trim()}
+              aria-label="Check License"
+              className="btn-gradient absolute top-1/2 right-1.5 h-9 -translate-y-1/2 rounded-full px-4 text-sm font-bold disabled:opacity-50"
+            >
+              Go
+            </button>
+          </form>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-4 px-3 pt-4 pb-[calc(2rem+env(safe-area-inset-bottom))] sm:space-y-6 sm:px-4 sm:pt-6">
-        {/* Exhibition stall controls */}
-        <section className="card-surface p-4 sm:p-6">
-          <h2 className="text-lg font-bold">Upload a Real Label or Test Live Exhibition Samples</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Works offline with pre-loaded FoSCoS test cases, or paste a Gemini API Key for live OCR
-            scanning of any photo.
-          </p>
-          <div className="mt-4 grid gap-4 lg:grid-cols-12">
-            <div className="lg:col-span-4">
-              <label htmlFor="gemini-key" className="sr-only">
-                Gemini API Key
-              </label>
-              <input
-                id="gemini-key"
-                type="password"
-                autoComplete="off"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="Optional: Gemini API Key (AIza...)"
-                className="h-12 w-full rounded-xl border border-input bg-background px-3 text-base outline-hidden sm:text-sm focus:ring-3 focus:ring-ring/40"
-              />
+      <main className="mx-auto max-w-xl space-y-4 px-4 pt-5 pb-[calc(8rem+env(safe-area-inset-bottom))]">
+        {licenseResult && (
+          <section className={cn(card, "animate-rise")} aria-label="License check result">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">FoSCoS License Registry Check</p>
+                <p className="mt-1 font-mono text-sm break-all">{licenseResult.digits || "—"}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLicenseResult(null)}
+                aria-label="Close license result"
+                className="-m-2 flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-5" />
+              </button>
             </div>
-            <div className="grid gap-2 sm:grid-cols-3 lg:col-span-8">
-              {PRESET_ORDER.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  disabled={loading}
-                  onClick={() => runPreset(key)}
+            <dl role="status" className="mt-3 grid grid-cols-2 gap-3 text-sm">
+              <div className="col-span-2">
+                <dt className="text-xs text-muted-foreground">Status</dt>
+                <dd
                   className={cn(
-                    "min-h-12 rounded-xl border px-3 py-2 text-left text-sm font-semibold shadow-xs transition-all active:scale-[0.98] disabled:opacity-60",
-                    key === "compliant" &&
-                      "border-success/30 bg-success-soft text-success hover:border-success",
-                    key === "expired" &&
-                      "border-destructive/30 bg-danger-soft text-destructive hover:border-destructive",
-                    key === "missing_lm" &&
-                      "border-warning/30 bg-warning-soft text-warning hover:border-warning",
+                    "text-base font-bold",
+                    licenseResult.active ? "text-success" : "text-destructive",
                   )}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <PresetIcon name={key} />
-                    <span className="min-w-0">{PRESETS[key].label}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </section>
+                  {licenseResult.status}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Valid till</dt>
+                <dd className="font-medium">{licenseResult.expiry}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">License type</dt>
+                <dd className="font-medium">{licenseResult.type}</dd>
+              </div>
+            </dl>
+          </section>
+        )}
 
         {notice && (
           <div
             role={notice.tone === "error" ? "alert" : "status"}
             className={cn(
-              "flex items-start gap-3 rounded-xl border p-4 text-sm",
+              "flex items-start gap-3 rounded-2xl border p-4 text-sm",
               notice.tone === "error"
-                ? "border-destructive/30 bg-danger-soft text-destructive"
-                : "border-primary/20 bg-primary-soft text-accent-foreground",
+                ? "border-destructive/40 bg-danger-soft text-destructive"
+                : "border-primary/40 bg-primary-soft text-accent-foreground",
             )}
           >
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -379,187 +414,194 @@ function Index() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
-          {/* Left column */}
-          <div className="space-y-4 sm:space-y-6 lg:col-span-5 lg:self-start">
-            <section className="card-surface p-4 sm:p-6">
-              <h2 className="flex items-center gap-2 text-base font-bold">
-                <ImageUp className="size-5 text-primary" />
-                Capture / Upload Package Label
-              </h2>
-              {cameraOn && (
-                <div className="mt-4 rounded-2xl border-2 border-primary bg-muted p-3">
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    aria-label="Live camera preview"
-                    className="h-72 w-full rounded-xl bg-foreground object-contain"
+        {view === "home" && (
+          <section className="animate-rise flex flex-col items-center pt-6 text-center">
+            <div className="glow-strong bg-brand-gradient flex size-32 flex-col items-center justify-center gap-1 rounded-3xl text-primary-foreground">
+              <ShieldCheck className="size-12" />
+              <span className="text-sm font-bold tracking-wider">CODEMARK</span>
+              <span className="rounded-full bg-background/30 px-2 py-0.5 text-[10px] font-bold tracking-wide">
+                FSSAI + LM
+              </span>
+            </div>
+            <h2 className="mt-7 text-2xl font-bold">Audit Your Food Label</h2>
+            <p className="mt-2 max-w-xs text-sm text-muted-foreground">
+              Statutory Food Label Auditor &amp; Consumer Grievance Engine. Scan any pack to see if
+              it follows FSSAI and Legal Metrology rules.
+            </p>
+            <ul className="mt-7 grid w-full max-w-sm grid-cols-2 gap-3">
+              {FEATURES.map((f) => (
+                <li key={f.title} className="card-surface px-3 py-4">
+                  <f.icon className="mx-auto size-7 text-primary-glow" />
+                  <p className="mt-2 text-sm font-semibold">{f.title}</p>
+                  <p className="text-xs text-muted-foreground">{f.text}</p>
+                </li>
+              ))}
+            </ul>
+            <Link
+              to="/"
+              search={{ view: "scan" }}
+              className="btn-gradient mt-8 inline-flex h-13 items-center gap-3 rounded-full px-8 text-base font-bold"
+            >
+              <ScanLine className="size-5" />
+              Scan a Label
+            </Link>
+            <Link
+              to="/"
+              search={{ view: "samples" }}
+              className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              <Sparkles className="size-3.5 text-primary-glow" />
+              Or try a ready-made demo sample
+            </Link>
+          </section>
+        )}
+
+        {view === "samples" && (
+          <section className={cn(card, "animate-rise")}>
+            <h2 className="text-lg font-bold">
+              Upload a Real Label or Test Live Exhibition Samples
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Works offline with pre-loaded FoSCoS test cases, or paste a Gemini API Key for live
+              OCR scanning of any photo.
+            </p>
+            <div className="mt-4 grid gap-3">
+              {PRESET_ORDER.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => runPreset(key)}
+                  className="flex min-h-14 items-center gap-3 rounded-2xl border bg-muted px-4 py-3 text-left text-sm font-semibold transition-all hover:border-primary active:scale-[0.98] disabled:opacity-60"
+                >
+                  <span
+                    className={cn(
+                      key === "compliant" && "text-success",
+                      key === "expired" && "text-destructive",
+                      key === "missing_lm" && "text-warning",
+                    )}
+                  >
+                    <PresetIcon name={key} />
+                  </span>
+                  <span className="min-w-0">{PRESETS[key].label}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {view === "scan" && (
+          <section className={cn(card, "animate-rise")}>
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              <ImageUp className="size-5 text-primary-glow" />
+              Capture / Upload Package Label
+            </h2>
+            {cameraOn && (
+              <div className="mt-4 rounded-2xl border-2 border-primary bg-muted p-3">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  aria-label="Live camera preview"
+                  className="h-72 w-full rounded-xl bg-background object-contain"
+                />
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={capturePhoto}
+                    className="btn-gradient flex h-12 items-center justify-center gap-2 rounded-full text-sm font-bold"
+                  >
+                    <Camera className="size-4" />
+                    Capture Photo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeCamera}
+                    className="h-12 rounded-full border bg-card text-sm font-semibold hover:bg-accent"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            <label
+              htmlFor="label-upload"
+              className={cn(
+                "mt-4 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-input bg-muted p-4 text-center transition-colors hover:border-primary",
+                cameraOn ? "hidden" : "flex",
+              )}
+            >
+              {image ? (
+                <>
+                  <img
+                    src={image}
+                    alt="Uploaded package label preview"
+                    className="h-48 w-full rounded-xl object-contain"
                   />
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={capturePhoto}
-                      className="flex h-12 items-center justify-center gap-2 rounded-xl btn-gradient text-sm font-bold"
-                    >
-                      <Camera className="size-4" />
-                      Capture Photo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={closeCamera}
-                      className="h-12 rounded-xl border bg-card text-sm font-semibold hover:bg-muted"
-                    >
-                      Cancel
-                    </button>
-                  </div>
+                  <span className="mt-2 max-w-full truncate text-xs text-muted-foreground">
+                    {fileName} — tap to replace
+                  </span>
+                </>
+              ) : (
+                <div className="flex h-48 flex-col items-center justify-center gap-2">
+                  <ImageUp className="size-10 text-primary-glow" />
+                  <span className="text-sm font-semibold">Tap to upload a label photo</span>
+                  <span className="text-xs text-muted-foreground">JPG, PNG or WEBP</span>
                 </div>
               )}
-              <label
-                htmlFor="label-upload"
-                className={cn(
-                  "mt-4 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-input bg-muted p-4 text-center transition-colors hover:border-primary hover:bg-primary-soft",
-                  cameraOn ? "hidden" : "flex",
-                )}
-              >
-                {image ? (
-                  <>
-                    <img
-                      src={image}
-                      alt="Uploaded package label preview"
-                      className="h-48 w-full rounded-xl object-contain"
-                    />
-                    <span className="mt-2 max-w-full truncate text-xs text-muted-foreground">
-                      {fileName} — tap to replace
-                    </span>
-                  </>
-                ) : (
-                  <div className="flex h-48 flex-col items-center justify-center gap-2">
-                    <ImageUp className="size-10 text-muted-foreground" />
-                    <span className="text-sm font-semibold">Tap to upload a label photo</span>
-                    <span className="text-xs text-muted-foreground">JPG, PNG or WEBP</span>
-                  </div>
-                )}
-                <input
-                  id="label-upload"
-                  type="file"
-                  accept="image/*"
-                  onChange={onFile}
-                  className="sr-only"
-                />
-              </label>
-              {!cameraOn && (
-                <button
-                  type="button"
-                  onClick={openCamera}
-                  className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary-soft text-sm font-bold text-accent-foreground transition-colors hover:border-primary"
-                >
-                  <Camera className="size-4" />
-                  {image ? "Retake with Live Camera" : "Use Live Camera"}
-                </button>
-              )}
+              <input
+                id="label-upload"
+                type="file"
+                accept="image/*"
+                onChange={onFile}
+                className="sr-only"
+              />
+            </label>
+            {!cameraOn && (
               <button
                 type="button"
-                onClick={auditUpload}
-                disabled={!image || loading}
-                className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl btn-gradient text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={openCamera}
+                className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full border border-primary/50 bg-primary-soft text-sm font-bold text-accent-foreground transition-colors hover:border-primary"
               >
-                {loading ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <ScanSearch className="size-4" />
-                )}
-                Audit Label Compliance
+                <Camera className="size-4" />
+                {image ? "Retake with Live Camera" : "Use Live Camera"}
               </button>
-              {!image && (
-                <p className="mt-2 text-center text-xs text-muted-foreground">
-                  Upload or capture a label photo to enable the audit, or use a demo sample above.
-                </p>
+            )}
+            <button
+              type="button"
+              onClick={auditUpload}
+              disabled={!image || loading}
+              className="btn-gradient mt-3 flex h-13 w-full items-center justify-center gap-2 rounded-full text-sm font-bold disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {loading ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <ScanSearch className="size-4" />
               )}
-            </section>
-
-            <section className="card-surface p-4 sm:p-6">
-              <h2 className="flex items-center gap-2 text-base font-bold">
-                <BadgeCheck className="size-5 text-primary" />
-                Check an FSSAI License Number
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Type the 14-digit number printed next to the FSSAI logo on the pack.
+              Audit Label Compliance
+            </button>
+            {!image && (
+              <p className="mt-3 text-center text-xs text-muted-foreground">
+                Upload or capture a label photo to enable the audit.
               </p>
-              <form onSubmit={checkLicense} className="mt-3 flex gap-2">
-                <label htmlFor="license-number" className="sr-only">
-                  FSSAI license number
-                </label>
-                <input
-                  id="license-number"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={24}
-                  value={licenseInput}
-                  onChange={(e) => {
-                    setLicenseInput(e.target.value);
-                    setLicenseResult(null);
-                  }}
-                  placeholder="14-digit number"
-                  className="h-12 min-w-0 flex-1 rounded-xl border border-input bg-background px-3 font-mono text-base outline-hidden sm:text-sm focus:ring-3 focus:ring-ring/40"
-                />
-                <button
-                  type="submit"
-                  disabled={!licenseInput.trim()}
-                  className="flex h-12 shrink-0 items-center gap-2 rounded-xl btn-gradient px-4 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Search className="size-4" />
-                  Check License
-                </button>
-              </form>
-              {licenseResult && (
-                <dl
-                  role="status"
-                  className={cn(
-                    "mt-3 grid grid-cols-2 gap-3 rounded-xl border p-3 text-sm",
-                    licenseResult.active
-                      ? "border-success/30 bg-success-soft"
-                      : "border-destructive/30 bg-danger-soft",
-                  )}
-                >
-                  <div className="col-span-2">
-                    <dt className="text-xs text-muted-foreground">Status</dt>
-                    <dd
-                      className={cn(
-                        "font-extrabold",
-                        licenseResult.active ? "text-success" : "text-destructive",
-                      )}
-                    >
-                      {licenseResult.status}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-muted-foreground">Valid till</dt>
-                    <dd className="font-medium">{licenseResult.expiry}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-muted-foreground">License type</dt>
-                    <dd className="font-medium">{licenseResult.type}</dd>
-                  </div>
-                </dl>
-              )}
-            </section>
-          </div>
+            )}
+          </section>
+        )}
 
-          {/* Right column */}
-          <section ref={resultsRef} className="card-surface scroll-mt-36 p-4 sm:p-6 lg:col-span-7">
+        {view === "report" && (
+          <section className={cn(card, "animate-rise")}>
             <h2 className="flex items-center gap-2 text-base font-bold">
-              <ShieldCheck className="size-5 text-primary" />
+              <ShieldCheck className="size-5 text-primary-glow" />
               Live Regulatory Audit Dashboard
             </h2>
 
             {loading && (
               <div
                 role="status"
-                className="mt-4 flex min-h-80 flex-col items-center justify-center gap-3 rounded-2xl bg-muted text-center"
+                className="mt-4 flex min-h-72 flex-col items-center justify-center gap-3 rounded-2xl bg-muted p-6 text-center"
               >
-                <Loader2 className="size-10 animate-spin text-primary" />
+                <Loader2 className="size-10 animate-spin text-primary-glow" />
                 <p className="text-sm font-semibold">
                   Auditing label against FSSAI &amp; Legal Metrology rules…
                 </p>
@@ -570,13 +612,21 @@ function Index() {
             )}
 
             {!loading && !report && (
-              <div className="mt-4 flex min-h-80 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-muted p-6 text-center">
-                <ClipboardCheck className="size-12 text-muted-foreground" />
+              <div className="mt-4 flex min-h-72 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-muted p-6 text-center">
+                <ClipboardCheck className="size-12 text-primary-glow" />
                 <p className="text-sm font-semibold">No audit has been run yet</p>
-                <p className="max-w-sm text-xs text-muted-foreground">
-                  Pick one of the three demo samples or upload a label photo to see the compliance
-                  score, license check and statutory checklist here.
+                <p className="max-w-xs text-xs text-muted-foreground">
+                  Scan a label or pick one of the three demo samples to see the compliance score,
+                  license check and statutory checklist here.
                 </p>
+                <Link
+                  to="/"
+                  search={{ view: "scan" }}
+                  className="btn-gradient mt-2 inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-bold"
+                >
+                  <ScanLine className="size-4" />
+                  Scan a Label
+                </Link>
               </div>
             )}
 
@@ -584,42 +634,36 @@ function Index() {
               <Results report={report} mode={mode} onDossier={() => setDossierOpen(true)} />
             )}
           </section>
-        </div>
+        )}
 
-        {dossierOpen && report && (
-          <section ref={dossierRef} className="animate-rise card-surface scroll-mt-36 p-4 sm:p-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0">
-                <h2 className="flex items-center gap-2 text-base font-bold">
-                  <FileWarning className="size-5 text-destructive" />
-                  Official Grievance Dossier
-                </h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Copy this complaint and submit it on the FSSAI consumer grievance portal.
-                </p>
-              </div>
-              <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex">
-                <button
-                  type="button"
-                  onClick={copyDossier}
-                  className={cn(
-                    "inline-flex h-12 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors",
-                    copied
-                      ? "bg-success text-success-foreground"
-                      : "bg-primary text-primary-foreground hover:bg-primary/90",
-                  )}
-                >
-                  {copied ? <CheckCircle2 className="size-4" /> : <Copy className="size-4" />}
-                  {copied ? "Copied!" : "Copy Complaint Evidence"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDossierOpen(false)}
-                  className="inline-flex h-12 items-center rounded-xl border px-4 text-sm font-semibold hover:bg-muted"
-                >
-                  Close
-                </button>
-              </div>
+        {view === "report" && dossierOpen && report && (
+          <section ref={dossierRef} className={cn(card, "animate-rise scroll-mt-48")}>
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              <FileWarning className="size-5 text-destructive" />
+              Official Grievance Dossier
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Copy this complaint and submit it on the FSSAI consumer grievance portal.
+            </p>
+            <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+              <button
+                type="button"
+                onClick={copyDossier}
+                className={cn(
+                  "inline-flex h-12 items-center justify-center gap-2 rounded-full px-4 text-sm font-bold transition-colors",
+                  copied ? "bg-success text-success-foreground" : "btn-gradient",
+                )}
+              >
+                {copied ? <CheckCircle2 className="size-4" /> : <Copy className="size-4" />}
+                {copied ? "Copied!" : "Copy Complaint Evidence"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDossierOpen(false)}
+                className="inline-flex h-12 items-center rounded-full border px-5 text-sm font-semibold hover:bg-accent"
+              >
+                Close
+              </button>
             </div>
             <label htmlFor="dossier-text" className="sr-only">
               Complaint text
@@ -628,21 +672,112 @@ function Index() {
               id="dossier-text"
               readOnly
               value={dossier}
-              rows={22}
-              className="mt-4 w-full rounded-xl border bg-muted p-4 font-mono text-xs leading-relaxed outline-hidden focus:ring-3 focus:ring-ring/40"
+              rows={20}
+              className="mt-4 w-full rounded-2xl border bg-muted p-4 font-mono text-xs leading-relaxed outline-hidden focus:ring-3 focus:ring-ring/40"
             />
             <a
               href="https://foscos.fssai.gov.in/consumergrievance/"
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-primary underline underline-offset-4"
+              className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary-glow underline underline-offset-4"
             >
               Open the FSSAI Consumer Grievance Portal
               <ExternalLink className="size-4" />
             </a>
           </section>
         )}
+
+        {view === "settings" && (
+          <>
+            <section className={cn(card, "animate-rise")}>
+              <h2 className="text-base font-bold">Audit mode</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Choose who the report speaks to. This changes the advice and actions on the report.
+              </p>
+              <div
+                role="group"
+                aria-label="Audit mode"
+                className="mt-4 grid gap-1 rounded-3xl bg-muted p-1 sm:grid-cols-2 sm:rounded-full"
+              >
+                {MODES.map((m) => (
+                  <button
+                    key={m.key}
+                    type="button"
+                    aria-pressed={mode === m.key}
+                    onClick={() => setMode(m.key)}
+                    className={cn(
+                      "min-h-11 rounded-full px-3 text-sm font-semibold transition-colors",
+                      mode === m.key
+                        ? "btn-gradient"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+            <section className={cn(card, "animate-rise")}>
+              <h2 className="text-base font-bold">Live label reading</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Paste a Gemini API Key to read the text from your own label photos. Without it, the
+                app uses the built-in test cases. The key is only kept while this page is open.
+              </p>
+              <label htmlFor="gemini-key" className="sr-only">
+                Gemini API Key
+              </label>
+              <input
+                id="gemini-key"
+                type="password"
+                autoComplete="off"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="Optional: Gemini API Key (AIza...)"
+                className={cn(fieldClass, "mt-4")}
+              />
+            </section>
+          </>
+        )}
       </main>
+
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 px-4"
+      >
+        <ul className="mx-auto grid h-16 max-w-md grid-cols-5 items-center rounded-full border bg-card/90 px-2 shadow-2xl backdrop-blur-md">
+          {NAV.map((item) => {
+            const active = view === item.view;
+            return (
+              <li key={item.view} className="flex justify-center">
+                {item.view === "scan" ? (
+                  <Link
+                    to="/"
+                    search={{ view: "scan" }}
+                    aria-label="Scan"
+                    aria-current={active ? "page" : undefined}
+                    className="btn-gradient glow-strong flex size-16 -translate-y-3 items-center justify-center rounded-full"
+                  >
+                    <ScanLine className="size-7" />
+                  </Link>
+                ) : (
+                  <Link
+                    to="/"
+                    search={item.view === "home" ? {} : { view: item.view }}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex min-h-12 min-w-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors",
+                      active ? "text-primary-glow" : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <item.icon className="size-5" />
+                    {item.label}
+                  </Link>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
     </div>
   );
 }
@@ -657,29 +792,38 @@ function Results({
   onDossier: () => void;
 }) {
   const { data, registry, checks, score, status, failures } = report;
-  const tone =
-    status === "COMPLIANT" ? "success" : status === "PARTIAL COMPLIANCE" ? "warning" : "danger";
+  const toneText =
+    status === "COMPLIANT"
+      ? "text-success"
+      : status === "PARTIAL COMPLIANCE"
+        ? "text-warning"
+        : "text-destructive";
+  const toneSoft =
+    status === "COMPLIANT"
+      ? "bg-success-soft"
+      : status === "PARTIAL COMPLIANCE"
+        ? "bg-warning-soft"
+        : "bg-danger-soft";
 
   return (
-    <div className="animate-rise mt-4 space-y-4">
+    <div className="mt-4 space-y-4">
       {/* Score banner */}
-      <div
-        className={cn(
-          "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-2xl p-5 shadow-lg",
-          tone === "success" && "bg-success text-success-foreground",
-          tone === "warning" && "bg-warning text-warning-foreground",
-          tone === "danger" && "bg-destructive text-destructive-foreground",
-        )}
-      >
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-2xl border bg-muted p-4">
         <div className="min-w-0">
-          <span className="inline-block rounded-full bg-background/20 px-3 py-1 text-xs font-extrabold tracking-wider">
+          <span
+            className={cn(
+              "inline-block rounded-full px-3 py-1 text-xs font-bold tracking-wider",
+              toneSoft,
+              toneText,
+            )}
+          >
             {status}
           </span>
-          <h3 className="mt-2 text-lg font-bold leading-snug">{data.product_name}</h3>
-          <p className="mt-1 text-xs opacity-90">{data.manufacturer}</p>
+          <h3 className="mt-2 text-lg leading-snug font-bold">{data.product_name}</h3>
+          <p className="mt-1 text-xs text-muted-foreground">{data.manufacturer}</p>
         </div>
         <div className="shrink-0 text-center">
-          <div className="relative size-24">
+          <div className={cn("relative size-24", toneText)}>
             <svg viewBox="0 0 96 96" className="size-24 -rotate-90" aria-hidden="true">
               <circle
                 cx="48"
@@ -688,7 +832,7 @@ function Results({
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="8"
-                opacity="0.25"
+                opacity="0.2"
               />
               <circle
                 cx="48"
@@ -702,24 +846,24 @@ function Results({
                 strokeDashoffset={257.6 * (1 - score / 100)}
               />
             </svg>
-            <p className="absolute inset-0 flex items-center justify-center text-2xl font-extrabold">
+            <p className="absolute inset-0 flex items-center justify-center text-2xl font-bold text-foreground">
               {score}%
             </p>
           </div>
-          <p className="mt-1 text-xs opacity-90">Compliance score</p>
+          <p className="mt-1 text-xs text-muted-foreground">Compliance score</p>
         </div>
       </div>
 
       {/* Registry */}
       <div className="rounded-2xl border p-4">
         <h3 className="flex items-center gap-2 text-sm font-bold">
-          <BadgeCheck className="size-4 text-primary" />
+          <BadgeCheck className="size-4 text-primary-glow" />
           FoSCoS License Registry Check
         </h3>
-        <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
           <div className="min-w-0">
             <dt className="text-xs text-muted-foreground">License No.</dt>
-            <dd className="break-all font-mono font-medium">{registry.digits || "—"}</dd>
+            <dd className="font-mono font-medium break-all">{registry.digits || "—"}</dd>
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">Status</dt>
@@ -759,11 +903,11 @@ function Results({
                 <XCircle className="mt-0.5 size-5 shrink-0 text-destructive" aria-label="Fail" />
               )}
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3">
                   <p className="text-sm font-semibold">{check.title}</p>
                   <span
                     className={cn(
-                      "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider",
+                      "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wider",
                       check.passed
                         ? "bg-success-soft text-success"
                         : "bg-danger-soft text-destructive",
@@ -787,7 +931,7 @@ function Results({
 
       {/* Action */}
       {failures.length === 0 ? (
-        <div className="flex items-start gap-3 rounded-2xl border border-success/30 bg-success-soft p-4 text-success">
+        <div className="flex items-start gap-3 rounded-2xl border border-success/40 bg-success-soft p-4 text-success">
           <CheckCircle2 className="mt-0.5 size-5 shrink-0" />
           <div>
             <p className="text-sm font-bold">All statutory checks passed</p>
@@ -799,22 +943,22 @@ function Results({
           </div>
         </div>
       ) : mode === "consumer" ? (
-        <div className="rounded-2xl border border-destructive/30 bg-danger-soft p-4">
-          <p className="text-sm font-semibold text-destructive">
+        <div className="rounded-2xl border border-primary/40 bg-primary-soft p-4">
+          <p className="text-sm font-semibold">
             {failures.length} violation{failures.length === 1 ? "" : "s"} found. You can report this
             product to the food safety authority.
           </p>
           <button
             type="button"
             onClick={onDossier}
-            className="mt-3 inline-flex h-12 items-center gap-2 rounded-xl bg-destructive px-4 text-sm font-bold text-destructive-foreground shadow-sm transition-opacity hover:opacity-90"
+            className="btn-gradient mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-4 text-sm font-bold"
           >
             <FileWarning className="size-4" />
             Generate FSSAI Complaint Dossier
           </button>
         </div>
       ) : (
-        <div className="rounded-2xl border border-warning/30 bg-warning-soft p-4">
+        <div className="rounded-2xl border border-warning/40 bg-warning-soft p-4">
           <p className="text-sm font-bold text-warning">Pre-Print Remediation Checklist</p>
           <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm">
             {failures.map((f) => (

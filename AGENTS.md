@@ -33,3 +33,4 @@ use the editor.
 
 - Label audit rules (registry lookup, checklist, scoring, complaint text) live as pure functions in `src/lib/audit.ts`, tested in `src/test/audit.test.ts`; the page only renders their output. Why: the statutory rules must be testable without the UI.
 - The Gemini key is entered by the visitor and kept only in component state; never persist it or put it in code. Why: it is the visitor's own key for live label scanning.
+- The app's screens (home, samples, scan, report, settings) are one route (`/`) switched by the `view` search param, sharing in-memory audit state. Why: the audit report and captured photo must survive moving between screens.
