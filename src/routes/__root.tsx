@@ -80,12 +80,21 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     // twitter:image here: every page without its own would inherit the root's preview image.
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { name: "theme-color", content: "#2f2a7a" },
       { title: "CodeMark — FSSAI & Legal Metrology Label Auditor" },
-      { name: "description", content: "Audit packaged food labels against FSSAI and Legal Metrology rules and generate a consumer grievance dossier." },
+      {
+        name: "description",
+        content:
+          "Audit packaged food labels against FSSAI and Legal Metrology rules and generate a consumer grievance dossier.",
+      },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "CodeMark — FSSAI & Legal Metrology Label Auditor" },
-      { property: "og:description", content: "Audit packaged food labels against FSSAI and Legal Metrology rules and generate a consumer grievance dossier." },
+      {
+        property: "og:description",
+        content:
+          "Audit packaged food labels against FSSAI and Legal Metrology rules and generate a consumer grievance dossier.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
