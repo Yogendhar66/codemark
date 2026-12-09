@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Label audit rules (registry lookup, checklist, scoring, complaint text) live as pure functions in `src/lib/audit.ts`, tested in `src/test/audit.test.ts`; the page only renders their output. Why: the statutory rules must be testable without the UI.
+- The Gemini key is entered by the visitor and kept only in component state; never persist it or put it in code. Why: it is the visitor's own key for live label scanning.
